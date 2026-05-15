@@ -1,0 +1,109 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+# ── Constants (AU / day units) ────────────────────────────────────────────────
+AU_m = 1.496e11             # Convert AU to meters
+G = (6.6743e-11 / AU_m ** 3) * (86400 ** 2)  # AU³ / (kg · day²)
+mS = 1.9884e30              # kg
+mJ = 1.8985e27              # kg
+JUP_R = 5.204
+T_JUP = 11.862 * 365.25     # days
+OMEGA = 2 * np.pi / T_JUP   # rad/day
+
+GM_SUN = G * mS
+GM_JUP = G * mJ
+
+JX, JY = JUP_R, 0.0         # Coordinates for Jupiter
+
+# ── Grid ──────────────────────────────────────────────────────────────────────
+LIM = 7.0                               # Grid size
+N = 700                                 # Resolution of grid
+x1d = np.linspace(-LIM, LIM, N)         # 700 evenly spaced x values
+y1d = np.linspace(-LIM, LIM, N)         # 700 evenly spaced y values
+X, Y = np.meshgrid(x1d, y1d)        # 700×700 = 490,000 points total
+
+r_sun = np.sqrt(X ** 2 + Y ** 2)
+r_jup = np.sqrt((X - JX) ** 2 + (Y - JY) ** 2)
+r_sun = np.where(r_sun < 0.05, 0.05, r_sun)     # Prevent division by 0 at Sun ("If you're within 0.05 AU of the Sun, pretend you're exactly 0.05 AU away"
+r_jup = np.where(r_jup < 0.05, 0.05, r_jup)     # Prevent division by 0 at Jupiter ("If you're within 0.05 AU of Jupiter, pretend you're exactly 0.05 AU away"
+
+
+U_eff = -GM_SUN / r_sun - GM_JUP / r_jup - 0.5 * OMEGA ** 2 * (X ** 2 + Y ** 2)     # effective potential formula
+
+
+# ── U at Lagrange points ──────────────────────────────────────────────────────
+def u_at(x, y):                                                 # Compute EffPot at every single x, y point
+    rs = max(np.sqrt(x ** 2 + y ** 2), 0.05)                    #max: prevent diviosn by zero
+    rj = max(np.sqrt((x - JX) ** 2 + (y - JY) ** 2), 0.05)      #max: prevent diviosn by zero
+    return -GM_SUN / rs - GM_JUP / rj - 0.5 * OMEGA ** 2 * (x ** 2 + y ** 2)
+
+
+U_L1 = u_at(4.8561, 0)
+U_L2 = u_at(5.5661, 0)
+U_L3 = u_at(-5.2015, 0)
+
+# ── Clip range ────────────────────────────────────────────────────────────────
+# Clip around Jupiter's well depth so it dominates the color scale
+U_jup = u_at(JX, JY)  # potential at Jupiter's location
+U_min = U_jup * 1.5  # slightly deeper than Jupiter's well
+U_max = -8e-5  # outer boundary
+
+U_plot = np.clip(U_eff, U_min, U_max)
+
+# ── Figure ────────────────────────────────────────────────────────────────────
+fig, ax = plt.subplots(figsize=(9, 8), facecolor='#0d0d1a')
+ax.set_facecolor('#0d0d1a')
+
+# Filled contour background
+cf = ax.contourf(X, Y, U_plot, levels=80, cmap='inferno', alpha=0.9)
+cbar = fig.colorbar(cf, ax=ax, fraction=0.035, pad=0.02)
+cbar.set_label('U_eff  (AU² day⁻²  per unit mass)', color='white', fontsize=10)
+cbar.ax.yaxis.set_tick_params(color='white')
+plt.setp(cbar.ax.yaxis.get_ticklabels(), color='white')
+
+# Background equipotential lines
+bg_levels = np.linspace(U_min * 0.9, U_max * 1.1, 35)
+ax.contour(X, Y, U_eff, levels=bg_levels,
+           colors='white', linewidths=0.35, alpha=0.25)
+
+# ── Highlight L1, L2, L3 only ─────────────────────────────────────────────────
+for U_L, label, col in [
+    (U_L1, 'L1', '#00e5ff'),
+    (U_L2, 'L2', '#76ff03'),
+    (U_L3, 'L3', '#ff6d00'),
+]:
+    cs = ax.contour(X, Y, U_eff, levels=[U_L],                      # Zero-velocity curves (a test mass cannot cross this line)
+                    colors=[col], linewidths=1.6, alpha=0.95)
+    ax.clabel(cs, fmt=label, fontsize=9, colors=col)
+
+# ── L1, L2, L3 markers only ───────────────────────────────────────────────────
+lagrange_123 = {
+    'L1': (4.8561, 0.0),
+    'L2': (5.5661, 0.0),
+    'L3': (-5.2015, 0.0),
+}
+colors_l = {'L1': '#00e5ff', 'L2': '#76ff03', 'L3': '#ff6d00'}
+
+for name, (lx, ly) in lagrange_123.items():
+    ax.plot(lx, ly, '+', color=colors_l[name], markersize=14,
+            markeredgewidth=2.5, zorder=6)
+    ax.annotate(name, (lx, ly), textcoords='offset points', xytext=(7, 6),
+                color=colors_l[name], fontsize=10, fontweight='bold')
+
+# ── Axes & labels ─────────────────────────────────────────────────────────────
+ax.set_xlim(-LIM, LIM)
+ax.set_ylim(-LIM, LIM)
+ax.set_aspect('equal')
+ax.set_xlabel('x  (AU)', color='white', fontsize=11)
+ax.set_ylabel('y  (AU)', color='white', fontsize=11)
+ax.set_title('Sun–Jupiter Effective Potential  (rotating frame, AU/day units)\n'
+             'Equipotential lines — L1, L2, L3',
+             color='white', fontsize=12, pad=12)
+ax.tick_params(colors='white')
+for spine in ax.spines.values():
+    spine.set_edgecolor('#444')
+ax.axhline(0, color='#444', linewidth=0.5, linestyle=':')
+ax.axvline(0, color='#444', linewidth=0.5, linestyle=':')
+
+plt.tight_layout()
+plt.show()
